@@ -1,0 +1,275 @@
+import { z } from "zod"
+
+// ---------- Portfolio ----------
+
+export const subPortfolioSchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  description: z.string().optional(),
+})
+export type SubPortfolio = z.infer<typeof subPortfolioSchema>
+
+export const tradeSchema = z.object({
+  id: z.string(),
+  ticker: z.string(),
+  subPortfolioId: z.string(),
+  side: z.enum(["buy", "sell"]),
+  quantity: z.number().positive(),
+  price: z.number().nonnegative(),
+  date: z.string(), // ISO date
+  note: z.string().optional(),
+})
+export type Trade = z.infer<typeof tradeSchema>
+
+export const optionPositionSchema = z.object({
+  id: z.string(),
+  underlying: z.string(),
+  type: z.enum(["call", "put"]),
+  side: z.enum(["long", "short"]),
+  strike: z.number().positive(),
+  expiry: z.string(), // ISO date
+  contracts: z.number().positive(),
+  premium: z.number().nonnegative(), // per share, paid (long) or received (short)
+  openDate: z.string(),
+  status: z.enum(["open", "closed"]),
+  closePremium: z.number().optional(),
+  closeDate: z.string().optional(),
+  note: z.string().optional(),
+})
+export type OptionPosition = z.infer<typeof optionPositionSchema>
+
+export const tickerMetaSchema = z.object({
+  name: z.string().optional(),
+  theme: z.string().optional(), // e.g. "AI", "Semis", "Space"
+})
+export type TickerMeta = z.infer<typeof tickerMetaSchema>
+
+export const portfolioDataSchema = z.object({
+  subPortfolios: z.array(subPortfolioSchema),
+  tickerMeta: z.record(tickerMetaSchema).default({}),
+  options: z.array(optionPositionSchema).default([]),
+})
+export type PortfolioData = z.infer<typeof portfolioDataSchema>
+
+export const tradesFileSchema = z.array(tradeSchema)
+
+// Derived (computed, never stored)
+export type Position = {
+  ticker: string
+  subPortfolioId: string
+  quantity: number
+  avgCost: number // FIFO average of remaining lots
+  costBasis: number
+  realizedPnl: number
+  // enriched with quotes:
+  last?: number
+  marketValue?: number
+  unrealizedPnl?: number
+  unrealizedPnlPct?: number
+  dayChangePct?: number
+}
+
+export type PortfolioSummary = {
+  totalValue: number
+  totalCost: number
+  totalUnrealized: number
+  totalRealized: number
+  dayChangePct?: number
+  bySubPortfolio: {
+    id: string
+    name: string
+    value: number
+    unrealized: number
+    realized: number
+  }[]
+}
+
+// ---------- Quotes ----------
+
+export type Quote = {
+  symbol: string
+  price: number
+  prevClose?: number
+  changePct?: number
+  currency?: string
+  asOf: string
+}
+
+// ---------- Market snapshot (assembled daily; feeds indicators + LLM) ----------
+
+export type SourceHealth = Record<
+  string,
+  { ok: boolean; error?: string; asOf?: string }
+>
+
+export type SeriesPoint = { date: string; value: number }
+
+export type TickerHistory = {
+  symbol: string
+  closes: number[]
+  dates: string[]
+  last: number
+  prevClose?: number
+}
+
+export type TickerTech = {
+  symbol: string
+  last: number
+  changePct1d?: number
+  sma21?: number
+  sma50?: number
+  sma200?: number
+  rsi14?: number
+  pctFrom52wHigh?: number
+  above200d?: boolean
+  above50d?: boolean
+  above21d?: boolean
+  trendBroken?: boolean
+  ret5d?: number
+  ret20d?: number
+}
+
+export type GexProfile = {
+  spot: number
+  totalGexBn: number // $bn per 1% move
+  flipPoint?: number
+  regime: "positive" | "negative"
+  byStrike: { strike: number; gexBn: number }[]
+  putCallOiRatio?: number
+  putCallVolumeRatio?: number
+  expiriesUsed: string[]
+  source: string
+  asOf: string
+}
+
+export type VixTermStructure = {
+  vix9d?: number
+  vix?: number
+  vix3m?: number
+  ratio9dSpot?: number
+  ratioSpot3m?: number
+  state: "contango" | "backwardation" | "mixed" | "unknown"
+}
+
+export type TechAlerts = {
+  near52wHigh: string[]
+  below200d: string[]
+  below50d: string[]
+  trendBroken: string[]
+  strongest: string[]
+  weakest: string[]
+}
+
+export type SetupCandidate = {
+  ticker: string
+  score: number
+  last: number
+  support?: number
+  resistance?: number
+  sma50?: number
+  sma200?: number
+  rsi14?: number
+  pctFrom52wHigh?: number
+  ret20d?: number
+}
+
+export type RiskMetrics = {
+  topPositionPct?: number
+  top3Pct?: number
+  hhi?: number
+  themeWeights: { theme: string; pct: number }[]
+  avgCorrelationToSMH?: number
+  avgCorrelationToSPY?: number
+  upcomingHighImpactEvents: EconEvent[]
+}
+
+export type BreadthSummary = {
+  sectorsUp1d: number
+  sectorsTotal: number
+  strongestSectors5d: { sector: string; ticker: string; relRet5d: number }[]
+  weakestSectors5d: { sector: string; ticker: string; relRet5d: number }[]
+  rotationMap: {
+    sector: string
+    ticker: string
+    ret1d?: number
+    relRet5d?: number
+    relRet20d?: number
+  }[]
+  rspVsSpy?: {
+    ratioTrend: "improving" | "deteriorating" | "flat"
+    rspRet20d?: number
+    spyRet20d?: number
+  }
+}
+
+export type NewsItem = {
+  ticker: string
+  title: string
+  link: string
+  pubDate?: string
+  source?: string
+}
+
+export type EconEvent = {
+  date: string
+  event: string
+  importance: "high" | "medium"
+  note?: string
+}
+
+export type MarketSnapshot = {
+  date: string
+  generatedAt: string
+  sources: SourceHealth
+  indices: TickerTech[] // SPY, QQQ, RSP, ^GSPC ...
+  sectors: (TickerTech & { sector: string })[]
+  vix: VixTermStructure
+  fearGreed?: {
+    score: number
+    rating: string
+    prevClose?: number
+    oneWeekAgo?: number
+    oneMonthAgo?: number
+  }
+  fred: Record<string, { value: number; date: string; series: string; change?: number }>
+  ratePath?: {
+    impliedRate?: number
+    effr?: number
+    impliedCutsBps?: number
+    note: string
+  }
+  gex?: GexProfile
+  holdingsTech: TickerTech[]
+  breadth?: BreadthSummary
+  news: NewsItem[]
+  earnings: { ticker: string; date?: string; note?: string }[]
+  calendar: EconEvent[]
+  portfolio?: {
+    positions: Position[]
+    summary: PortfolioSummary
+    alerts: TechAlerts
+    setupCandidates: SetupCandidate[]
+    risk: RiskMetrics
+    options: OptionPosition[]
+    subPortfolios: SubPortfolio[]
+    tickerMeta: Record<string, TickerMeta>
+  }
+}
+
+// ---------- Reports ----------
+
+export type ReportEnvelope<T = unknown> = {
+  kind: string
+  date: string
+  generatedAt: string
+  model: string
+  data: T
+  sourceHealth?: SourceHealth
+}
+
+export type ReportStatus = {
+  date: string
+  startedAt?: string
+  updatedAt?: string
+  steps: Record<string, "pending" | "running" | "done" | `error:${string}` | string>
+}
