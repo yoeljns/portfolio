@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server"
 import {
   getPortfolioData,
-  savePortfolioData,
-  getTrades,
-  saveTrades,
+  updatePortfolioData,
+  updateTrades,
 } from "@/lib/portfolio/store"
 import { optionPositionSchema, type OptionPosition, type Trade } from "@/lib/types"
 
@@ -26,15 +25,16 @@ export async function POST(req: Request) {
       { status: 400 },
     )
   }
-  const data = await getPortfolioData()
   const position: OptionPosition = {
     ...parsed.data,
     underlying: parsed.data.underlying.toUpperCase(),
     id: crypto.randomUUID(),
     status: "open",
   }
-  data.options.push(position)
-  await savePortfolioData(data)
+  await updatePortfolioData((data) => {
+    data.options.push(position)
+    return data
+  })
   return NextResponse.json({ ok: true, position })
 }
 
@@ -44,6 +44,7 @@ export async function POST(req: Request) {
  *  - close:  set closePremium/closeDate
  *  - roll:   close this leg and open a linked new one
  *  - assign: short option assignment → creates the resulting stock trade
+ * close/roll/assign are rejected on non-open positions (idempotency guard).
  */
 export async function PATCH(req: Request) {
   const body = await req.json().catch(() => null)
@@ -51,114 +52,158 @@ export async function PATCH(req: Request) {
   if (!id || !action) {
     return NextResponse.json({ error: "id and action required" }, { status: 400 })
   }
-  const data = await getPortfolioData()
-  const pos = data.options.find((o) => o.id === id)
-  if (!pos) return NextResponse.json({ error: "Not found" }, { status: 404 })
 
-  if (action === "edit") {
-    const editable = optionPositionSchema
-      .omit({ id: true, status: true })
-      .partial()
-      .safeParse(body.fields ?? {})
-    if (!editable.success) {
-      return NextResponse.json({ error: "Invalid fields" }, { status: 400 })
+  let result: { status: number; payload: unknown } = {
+    status: 500,
+    payload: { error: "unhandled" },
+  }
+  // The trade created by assignment gets a deterministic id derived from the
+  // position, so a retry after a partial failure can never book it twice.
+  let assignmentTrade: Trade | null = null
+
+  await updatePortfolioData(async (data) => {
+    const pos = data.options.find((o) => o.id === id)
+    if (!pos) {
+      result = { status: 404, payload: { error: "Not found" } }
+      return null
     }
-    Object.assign(pos, editable.data, {
-      underlying: (editable.data.underlying ?? pos.underlying).toUpperCase(),
-    })
-    await savePortfolioData(data)
-    return NextResponse.json({ ok: true, position: pos })
+    // Idempotency guard. Exception: retrying "assign" on a position already
+    // closed BY assignment re-runs the (idempotent) trade reconciliation, so a
+    // partial failure between the two document writes is always recoverable.
+    const isAssignRetry =
+      action === "assign" && pos.status === "closed" && Boolean(pos.assignedTradeId)
+    if (
+      ["close", "roll", "assign"].includes(action) &&
+      pos.status !== "open" &&
+      !isAssignRetry
+    ) {
+      result = {
+        status: 409,
+        payload: { error: `Position is ${pos.status}, not open` },
+      }
+      return null
+    }
+
+    if (action === "edit") {
+      const editable = optionPositionSchema
+        .omit({ id: true, status: true })
+        .partial()
+        .safeParse(body.fields ?? {})
+      if (!editable.success) {
+        result = { status: 400, payload: { error: "Invalid fields" } }
+        return null
+      }
+      Object.assign(pos, editable.data, {
+        underlying: (editable.data.underlying ?? pos.underlying).toUpperCase(),
+      })
+      result = { status: 200, payload: { ok: true, position: pos } }
+      return data
+    }
+
+    if (action === "close") {
+      const closePremium = Number(body.closePremium)
+      if (!Number.isFinite(closePremium) || closePremium < 0) {
+        result = { status: 400, payload: { error: "closePremium required" } }
+        return null
+      }
+      pos.status = "closed"
+      pos.closePremium = closePremium
+      pos.closeDate = typeof body.closeDate === "string" ? body.closeDate : today()
+      result = { status: 200, payload: { ok: true, position: pos } }
+      return data
+    }
+
+    if (action === "roll") {
+      const newLeg = optionPositionSchema
+        .omit({ id: true, status: true })
+        .safeParse(body.newLeg)
+      const closePremium = Number(body.closePremium)
+      if (!newLeg.success || !Number.isFinite(closePremium)) {
+        result = {
+          status: 400,
+          payload: { error: "closePremium and newLeg required for roll" },
+        }
+        return null
+      }
+      const rolled: OptionPosition = {
+        ...newLeg.data,
+        underlying: newLeg.data.underlying.toUpperCase(),
+        id: crypto.randomUUID(),
+        status: "open",
+        strategyId: newLeg.data.strategyId ?? pos.strategyId,
+      }
+      pos.status = "closed"
+      pos.closePremium = closePremium
+      pos.closeDate = typeof body.closeDate === "string" ? body.closeDate : today()
+      pos.rolledToId = rolled.id
+      data.options.push(rolled)
+      result = { status: 200, payload: { ok: true, closed: pos, opened: rolled } }
+      return data
+    }
+
+    if (action === "assign") {
+      if (pos.side !== "short") {
+        result = {
+          status: 400,
+          payload: { error: "Only short options can be assigned" },
+        }
+        return null
+      }
+      const subPortfolioId =
+        body.subPortfolioId ?? pos.subPortfolioId ?? data.subPortfolios[0]?.id
+      if (
+        typeof subPortfolioId !== "string" ||
+        !data.subPortfolios.some((sp) => sp.id === subPortfolioId)
+      ) {
+        result = { status: 400, payload: { error: "Valid subPortfolioId required" } }
+        return null
+      }
+      const date = typeof body.date === "string" ? body.date : today()
+      // CSP assignment → forced BUY at strike; CC assignment → forced SELL at strike
+      assignmentTrade = {
+        id: `assign-${pos.id}`,
+        ticker: pos.underlying.toUpperCase(),
+        subPortfolioId,
+        side: pos.type === "put" ? "buy" : "sell",
+        quantity: pos.contracts * 100,
+        price: pos.strike,
+        date,
+        note: `Assignment of ${pos.side} ${pos.underlying} ${pos.strike}${pos.type === "call" ? "C" : "P"} ${pos.expiry}`,
+      }
+      pos.status = "closed"
+      pos.closePremium = 0 // premium already accounted at open; shares move at strike
+      pos.closeDate = date
+      pos.assignedTradeId = assignmentTrade.id
+      result = { status: 200, payload: { ok: true, position: pos, trade: assignmentTrade } }
+      return data
+    }
+
+    result = { status: 400, payload: { error: `Unknown action ${action}` } }
+    return null
+  })
+
+  if (assignmentTrade) {
+    const trade = assignmentTrade as Trade
+    await updateTrades((trades) =>
+      trades.some((t) => t.id === trade.id) ? null : [...trades, trade],
+    )
   }
 
-  if (action === "close") {
-    const closePremium = Number(body.closePremium)
-    if (!Number.isFinite(closePremium) || closePremium < 0) {
-      return NextResponse.json({ error: "closePremium required" }, { status: 400 })
-    }
-    pos.status = "closed"
-    pos.closePremium = closePremium
-    pos.closeDate = typeof body.closeDate === "string" ? body.closeDate : today()
-    await savePortfolioData(data)
-    return NextResponse.json({ ok: true, position: pos })
-  }
-
-  if (action === "roll") {
-    const newLeg = optionPositionSchema
-      .omit({ id: true, status: true })
-      .safeParse(body.newLeg)
-    const closePremium = Number(body.closePremium)
-    if (!newLeg.success || !Number.isFinite(closePremium)) {
-      return NextResponse.json(
-        { error: "closePremium and newLeg required for roll" },
-        { status: 400 },
-      )
-    }
-    const rolled: OptionPosition = {
-      ...newLeg.data,
-      underlying: newLeg.data.underlying.toUpperCase(),
-      id: crypto.randomUUID(),
-      status: "open",
-      strategyId: newLeg.data.strategyId ?? pos.strategyId,
-    }
-    pos.status = "closed"
-    pos.closePremium = closePremium
-    pos.closeDate = typeof body.closeDate === "string" ? body.closeDate : today()
-    pos.rolledToId = rolled.id
-    data.options.push(rolled)
-    await savePortfolioData(data)
-    return NextResponse.json({ ok: true, closed: pos, opened: rolled })
-  }
-
-  if (action === "assign") {
-    if (pos.side !== "short") {
-      return NextResponse.json(
-        { error: "Only short options can be assigned" },
-        { status: 400 },
-      )
-    }
-    const subPortfolioId =
-      body.subPortfolioId ?? pos.subPortfolioId ?? data.subPortfolios[0]?.id
-    if (!subPortfolioId) {
-      return NextResponse.json({ error: "subPortfolioId required" }, { status: 400 })
-    }
-    const date = typeof body.date === "string" ? body.date : today()
-    // CSP assignment → forced BUY at strike; CC assignment → forced SELL at strike
-    const trade: Trade = {
-      id: crypto.randomUUID(),
-      ticker: pos.underlying.toUpperCase(),
-      subPortfolioId,
-      side: pos.type === "put" ? "buy" : "sell",
-      quantity: pos.contracts * 100,
-      price: pos.strike,
-      date,
-      note: `Assignment of ${pos.side} ${pos.underlying} ${pos.strike}${pos.type === "call" ? "C" : "P"} ${pos.expiry}`,
-    }
-    const trades = await getTrades()
-    trades.push(trade)
-    await saveTrades(trades)
-
-    pos.status = "closed"
-    pos.closePremium = 0 // option expires worthless-to-holder via assignment
-    pos.closeDate = date
-    pos.assignedTradeId = trade.id
-    await savePortfolioData(data)
-    return NextResponse.json({ ok: true, position: pos, trade })
-  }
-
-  return NextResponse.json({ error: `Unknown action ${action}` }, { status: 400 })
+  return NextResponse.json(result.payload as any, { status: result.status })
 }
 
 export async function DELETE(req: Request) {
   const url = new URL(req.url)
   const id = url.searchParams.get("id")
   if (!id) return NextResponse.json({ error: "id required" }, { status: 400 })
-  const data = await getPortfolioData()
-  const before = data.options.length
-  data.options = data.options.filter((o) => o.id !== id)
-  if (data.options.length === before) {
-    return NextResponse.json({ error: "Not found" }, { status: 404 })
-  }
-  await savePortfolioData(data)
+  let found = false
+  await updatePortfolioData((data) => {
+    const before = data.options.length
+    data.options = data.options.filter((o) => o.id !== id)
+    found = data.options.length < before
+    return found ? data : null
+  })
+  if (!found) return NextResponse.json({ error: "Not found" }, { status: 404 })
   return NextResponse.json({ ok: true })
 }
 

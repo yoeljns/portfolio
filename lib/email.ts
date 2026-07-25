@@ -29,8 +29,11 @@ export async function sendDigest(date: string): Promise<"sent" | "skipped"> {
   const settings = (await readJson<AppSettings>(paths.settings)) ?? {}
   if (settings.emailDigest === false) return "skipped"
 
+  // Hard requirement: without the alerts doc the digest would falsely say
+  // "no alerts today". Throwing records error status so cron retries later.
   const alertsDoc = await readJson<AlertsDoc>(paths.alerts(date))
-  if (alertsDoc?.emailSentAt) return "skipped" // already sent for this date
+  if (!alertsDoc) throw new Error("No alerts doc for date — run alerts step first")
+  if (alertsDoc.emailSentAt) return "skipped" // already sent for this date
 
   // Collect report headlines
   const reports: { kind: ReportKind; headline: string; bottomLine?: string }[] = []
@@ -45,7 +48,7 @@ export async function sendDigest(date: string): Promise<"sent" | "skipped"> {
     })
   }
 
-  const alerts = alertsDoc?.alerts ?? []
+  const alerts = alertsDoc.alerts
   const url = appUrl()
 
   const alertRows = alerts.length
@@ -112,11 +115,9 @@ export async function sendDigest(date: string): Promise<"sent" | "skipped"> {
     throw new Error(`Resend ${res.status}: ${body.slice(0, 200)}`)
   }
 
-  if (alertsDoc) {
-    alertsDoc.emailSentAt = new Date().toISOString()
-    await writeJson(paths.alerts(date), alertsDoc)
-    await writeJson(paths.alertsLatest, alertsDoc)
-  }
+  alertsDoc.emailSentAt = new Date().toISOString()
+  await writeJson(paths.alerts(date), alertsDoc)
+  await writeJson(paths.alertsLatest, alertsDoc)
   return "sent"
 }
 

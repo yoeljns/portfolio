@@ -1,7 +1,7 @@
 "use client"
 
 import { useEffect, useRef, useState } from "react"
-import { useChat } from "@ai-sdk/react"
+import { Chat, useChat } from "@ai-sdk/react"
 import { DefaultChatTransport } from "ai"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
@@ -14,11 +14,22 @@ const STARTERS = [
   "Is now a good time to add exposure?",
 ]
 
-export function ChatPanel({ compact = false }: { compact?: boolean }) {
+export function createChat() {
+  return new Chat({ transport: new DefaultChatTransport({ api: "/api/chat" }) })
+}
+
+export function ChatPanel({
+  compact = false,
+  chat,
+}: {
+  compact?: boolean
+  /** Pass a hoisted Chat instance to keep the conversation alive when this
+   *  panel unmounts (e.g. the launcher sheet closing). */
+  chat?: Chat
+}) {
   const [input, setInput] = useState("")
-  const { messages, sendMessage, status } = useChat({
-    transport: new DefaultChatTransport({ api: "/api/chat" }),
-  })
+  const [fallbackChat] = useState(createChat)
+  const { messages, sendMessage, status } = useChat({ chat: chat ?? fallbackChat })
   const busy = status === "submitted" || status === "streaming"
   const bottomRef = useRef<HTMLDivElement>(null)
 

@@ -10,11 +10,14 @@ import {
   SheetTitle,
 } from "@/components/ui/sheet"
 import { MessageCircle } from "lucide-react"
-import { ChatPanel } from "./chat-panel"
+import { ChatPanel, createChat } from "./chat-panel"
 
 /** Floating analyst-chat button, available on every dashboard page. */
 export function ChatLauncher() {
   const [open, setOpen] = useState(false)
+  // Hoisted here (the launcher stays mounted) so the conversation survives
+  // the sheet closing and reopening.
+  const [chat] = useState(createChat)
   const pathname = usePathname()
   if (pathname.startsWith("/chat")) return null
 
@@ -34,7 +37,7 @@ export function ChatLauncher() {
             <SheetTitle>Analyst Chat</SheetTitle>
           </SheetHeader>
           <div className="min-h-0 flex-1">
-            <ChatPanel compact />
+            <ChatPanel compact chat={chat} />
           </div>
         </SheetContent>
       </Sheet>

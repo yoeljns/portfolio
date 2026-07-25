@@ -102,7 +102,32 @@ const withOptions = `Date,Action,Symbol,Quantity,Price
 assert(normalizeDate("2026-07-03 15:30") === "2026-07-03", "iso+time")
 assert(normalizeDate("7/3/2026") === "2026-07-03", "us short")
 assert(normalizeDate("03.07.2026") === "2026-07-03", "eu dots")
+assert(normalizeDate("25/07/2026") === "2026-07-25", "DD/MM auto-swapped when MM/DD impossible")
+assert(normalizeDate("13/32/2026") === null, "impossible date rejected, not guessed")
+assert(normalizeDate("2026-13-01") === null, "invalid ISO month rejected")
 assert(normalizeSide("Open Buy") === "buy", "etoro open buy")
+
+// 7b. Number normalization: accounting negatives + European decimal commas
+const euro = `Date,Ticker,Side,Quantity,Price
+2026-05-01,SAP,buy,10,"102,30"
+2026-05-02,NVDA,sell,5,"(1,234.56)"`
+{
+  const rows = parseCsv(euro)
+  const h = findHeaderRow(rows)
+  const drafts = rowsToDrafts(rows, h, autoMapColumns(rows[h]))
+  assert(drafts[0].price === 102.3, `euro decimal comma -> 102.30, got ${drafts[0].price}`)
+  assert(drafts[1].price === -1234.56, `accounting parens -> negative, got ${drafts[1].price}`)
+}
+
+// 7c. Mapped side column with unrecognized text must FLAG, not guess buy
+const badSide = `Date,Ticker,Side,Quantity,Price
+2026-05-01,NVDA,Transfer In,10,120.50`
+{
+  const rows = parseCsv(badSide)
+  const h = findHeaderRow(rows)
+  const drafts = rowsToDrafts(rows, h, autoMapColumns(rows[h]))
+  assert(drafts[0].issues?.includes("unrecognized side"), "unknown side text flagged")
+}
 
 // 8. Preamble junk above header
 const junk = `Account Statement

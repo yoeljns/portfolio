@@ -69,21 +69,35 @@ export function autoMapColumns(header: string[]): ColumnMapping {
   return mapping
 }
 
+function validDate(year: string, month: number, day: number): string | null {
+  if (month < 1 || month > 12 || day < 1 || day > 31) return null
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`
+}
+
 export function normalizeDate(raw: string): string | null {
   const s = raw.trim().replace(/"/g, "")
   if (!s) return null
   // ISO first: 2026-07-03 (possibly with time)
   const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/)
-  if (iso) return `${iso[1]}-${iso[2]}-${iso[3]}`
-  // US: 7/3/2026 or 07/03/26
+  if (iso) return validDate(iso[1], Number(iso[2]), Number(iso[3]))
+  // Slash: assume US MM/DD, but swap when that is impossible and DD/MM isn't
+  // (e.g. 25/07/2026). Truly ambiguous in-range dates stay MM/DD.
   const us = s.match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})/)
   if (us) {
     const year = us[3].length === 2 ? `20${us[3]}` : us[3]
-    return `${year}-${us[1].padStart(2, "0")}-${us[2].padStart(2, "0")}`
+    let month = Number(us[1])
+    let day = Number(us[2])
+    if (month > 12 && day <= 12) [month, day] = [day, month]
+    return validDate(year, month, day)
   }
-  // EU: 03-07-2026 or 03.07.2026 (day first)
+  // EU: 03-07-2026 or 03.07.2026 (day first); swap if only month-first is valid
   const eu = s.match(/^(\d{1,2})[.-](\d{1,2})[.-](\d{4})/)
-  if (eu) return `${eu[3]}-${eu[2].padStart(2, "0")}-${eu[1].padStart(2, "0")}`
+  if (eu) {
+    let day = Number(eu[1])
+    let month = Number(eu[2])
+    if (month > 12 && day <= 12) [month, day] = [day, month]
+    return validDate(eu[3], month, day)
+  }
   const parsed = new Date(s)
   if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10)
   return null
@@ -98,10 +112,19 @@ export function normalizeSide(raw: string): "buy" | "sell" | null {
 }
 
 function parseNumber(raw: string): number | null {
-  const s = raw.replace(/[$",()]/g, "").trim()
+  let s = raw.replace(/[$"]/g, "").trim()
   if (!s) return null
+  // accounting negatives: (1,234.56)
+  let sign = 1
+  if (/^\(.*\)$/.test(s)) {
+    sign = -1
+    s = s.slice(1, -1).trim()
+  }
+  // European decimal comma ("102,30" / "1.234,56") vs US thousands commas
+  if (/^-?[\d.]+,\d{1,2}$/.test(s)) s = s.replace(/\./g, "").replace(",", ".")
+  else s = s.replace(/,/g, "")
   const n = Number(s)
-  return Number.isFinite(n) ? n : null
+  return Number.isFinite(n) ? sign * n : null
 }
 
 export function rowsToDrafts(
@@ -128,8 +151,10 @@ export function rowsToDrafts(
       mapping.quantity != null ? parseNumber(row[mapping.quantity] ?? "") : null
     let side =
       mapping.side != null ? normalizeSide(row[mapping.side] ?? "") : null
-    // IBKR-style signed quantity with no side column
-    if (!side && quantity != null && quantity !== 0) {
+    // IBKR-style signed quantity — ONLY when no side column is mapped at all.
+    // A mapped side column with unrecognized text must flag the row, not
+    // silently guess buy from a positive quantity.
+    if (mapping.side == null && quantity != null && quantity !== 0) {
       side = quantity > 0 ? "buy" : "sell"
     }
     if (quantity != null) quantity = Math.abs(quantity)

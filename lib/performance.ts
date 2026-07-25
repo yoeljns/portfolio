@@ -79,9 +79,23 @@ export type PerfStats = {
   series: { date: string; portfolio: number; spy?: number; qqq?: number }[]
 }
 
-export function computePerformance(points: PerfPoint[]): PerfStats | null {
+/**
+ * `trades` is the live ledger: flows for the interval prev→cur are summed
+ * over the half-open window [prev.date, cur.date). Points are captured
+ * pre-market (~4:30 AM ET), so a trade dated D happens AFTER V(D) was
+ * measured and belongs to the interval that ends at V(D+1) — using the
+ * stored same-day netFlows would count backfilled/later trades as return.
+ */
+export function computePerformance(
+  points: PerfPoint[],
+  trades: Trade[] = [],
+): PerfStats | null {
   if (points.length < 2) return null
   const sorted = [...points].sort((a, b) => a.date.localeCompare(b.date))
+  const flowBetween = (from: string, to: string) =>
+    trades
+      .filter((t) => t.date >= from && t.date < to)
+      .reduce((s, t) => s + (t.side === "buy" ? 1 : -1) * t.quantity * t.price, 0)
 
   // daily flow-adjusted returns → compounded index (base 100)
   const series: PerfStats["series"] = []
@@ -102,8 +116,9 @@ export function computePerformance(points: PerfPoint[]): PerfStats | null {
   for (let i = 1; i < sorted.length; i++) {
     const prev = sorted[i - 1]
     const cur = sorted[i]
-    const denom = prev.totalValue + cur.netFlows
-    const r = denom > 0 ? (cur.totalValue - prev.totalValue - cur.netFlows) / denom : 0
+    const flow = trades.length ? flowBetween(prev.date, cur.date) : cur.netFlows
+    const denom = prev.totalValue + flow
+    const r = denom > 0 ? (cur.totalValue - prev.totalValue - flow) / denom : 0
     index *= 1 + r
     const pct = r * 100
     if (!best || pct > best.pct) best = { date: cur.date, pct: round2(pct) }

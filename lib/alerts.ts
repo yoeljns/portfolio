@@ -104,7 +104,7 @@ export function evaluateAlerts(input: {
         severity: "critical",
         ticker: s.ticker,
         title: `${s.ticker} hit the setup stop-loss (${s.stopLoss})`,
-        detail: `Price ${price} is at/below the stop ${s.stopLoss} from the latest setups. Setup invalidated — act per your plan.`,
+        detail: `Price ${price} is at/below the stop ${s.stopLoss} from yesterday's setups. Setup invalidated — act per your plan.`,
       })
     }
   }
@@ -187,8 +187,10 @@ export async function runAlertsStep(date: string): Promise<AlertsDoc> {
   const yesterday = prevDate
     ? await readJson<MarketSnapshot>(paths.snapshot(prevDate))
     : null
+  // Stops come from the PREVIOUS day's setups: today's setups are derived
+  // from today's snapshot, so today's price can never already be below them.
   const technicals = await readJson<ReportEnvelope<TechnicalsReport>>(
-    paths.report(date, "technicals"),
+    paths.report(prevDate ?? date, "technicals"),
   )
 
   const existing = await readJson<AlertsDoc>(paths.alerts(date))

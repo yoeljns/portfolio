@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server"
 import { getPortfolioData } from "@/lib/portfolio/store"
-import { getChains } from "@/lib/data/chains"
+import { getChains, positionKeysByUnderlying } from "@/lib/data/chains"
 import { markPositions } from "@/lib/options/marks"
 import { rollupGreeks } from "@/lib/options/greeks"
 import { computeIncome, realizedOptionsPnl } from "@/lib/options/income"
@@ -14,7 +14,11 @@ export async function GET() {
   const open = data.options.filter((o) => o.status === "open")
   const underlyings = [...new Set(open.map((o) => o.underlying.toUpperCase()))]
 
-  const chains = underlyings.length ? await getChains(underlyings) : new Map()
+  const chains = underlyings.length
+    ? await getChains(underlyings, {
+        keepByTicker: positionKeysByUnderlying(data.options),
+      })
+    : new Map()
   const spots = new Map<string, number>()
   for (const [t, c] of chains) if (c.spot) spots.set(t, c.spot)
 

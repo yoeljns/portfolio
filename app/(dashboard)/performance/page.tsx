@@ -1,13 +1,17 @@
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { PerformanceChart } from "@/components/performance-chart"
 import { readJson, paths } from "@/lib/blob"
+import { getTrades } from "@/lib/portfolio/store"
 import { computePerformance, type PerfHistory } from "@/lib/performance"
 
 export const dynamic = "force-dynamic"
 
 export default async function PerformancePage() {
-  const doc = await readJson<PerfHistory>(paths.perfHistory)
-  const stats = computePerformance(doc?.points ?? [])
+  const [doc, trades] = await Promise.all([
+    readJson<PerfHistory>(paths.perfHistory),
+    getTrades().catch(() => []),
+  ])
+  const stats = computePerformance(doc?.points ?? [], trades)
 
   return (
     <div className="space-y-4">

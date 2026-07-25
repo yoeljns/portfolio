@@ -1,5 +1,17 @@
 import { z } from "zod"
 
+// ---------- Shared primitives ----------
+
+export const isoDateSchema = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD")
+  .refine((s) => {
+    const [, m, d] = s.split("-").map(Number)
+    return m >= 1 && m <= 12 && d >= 1 && d <= 31
+  }, "invalid calendar date")
+
+export const tickerSchema = z.string().regex(/^[A-Za-z.^=-]{1,10}$/, "invalid ticker")
+
 // ---------- Portfolio ----------
 
 export const subPortfolioSchema = z.object({
@@ -11,29 +23,29 @@ export type SubPortfolio = z.infer<typeof subPortfolioSchema>
 
 export const tradeSchema = z.object({
   id: z.string(),
-  ticker: z.string(),
+  ticker: tickerSchema,
   subPortfolioId: z.string(),
   side: z.enum(["buy", "sell"]),
   quantity: z.number().positive(),
   price: z.number().nonnegative(),
-  date: z.string(), // ISO date
+  date: isoDateSchema,
   note: z.string().optional(),
 })
 export type Trade = z.infer<typeof tradeSchema>
 
 export const optionPositionSchema = z.object({
   id: z.string(),
-  underlying: z.string(),
+  underlying: tickerSchema,
   type: z.enum(["call", "put"]),
   side: z.enum(["long", "short"]),
   strike: z.number().positive(),
-  expiry: z.string(), // ISO date
-  contracts: z.number().positive(),
+  expiry: isoDateSchema,
+  contracts: z.number().int().positive(),
   premium: z.number().nonnegative(), // per share, paid (long) or received (short)
-  openDate: z.string(),
+  openDate: isoDateSchema,
   status: z.enum(["open", "closed"]),
   closePremium: z.number().optional(),
-  closeDate: z.string().optional(),
+  closeDate: isoDateSchema.optional(),
   note: z.string().optional(),
   // v2 (all optional for back-compat)
   strategyId: z.string().optional(), // groups legs of a multi-leg strategy
@@ -97,7 +109,7 @@ export type PortfolioSummary = {
 // ---------- Watchlist / settings (v2) ----------
 
 export const watchlistItemSchema = z.object({
-  ticker: z.string(),
+  ticker: tickerSchema,
   note: z.string().optional(),
   targetPrice: z.number().positive().optional(),
   addedAt: z.string(),

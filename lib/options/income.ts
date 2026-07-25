@@ -31,12 +31,25 @@ export function computeIncome(
     .filter((p) => p.status === "open")
     .reduce((s, p) => s + p.strike * 100 * p.contracts, 0)
 
+  // Annualized yield uses time-weighted collateral-days (collateral × days
+  // committed this year), so credits from closed/rolled positions aren't
+  // divided by only what happens to be open right now.
+  let collateralDays = 0
+  const yearStartMs = new Date(year, 0, 1).getTime()
+  for (const p of shorts) {
+    const openMs = Math.max(new Date(p.openDate).getTime(), yearStartMs)
+    const closeMs =
+      p.status === "closed" && p.closeDate
+        ? new Date(p.closeDate).getTime()
+        : now.getTime()
+    const days = (Math.min(closeMs, now.getTime()) - openMs) / 86400_000
+    if (days > 0) collateralDays += p.strike * 100 * p.contracts * days
+  }
   let annualizedYieldPct: number | undefined
-  const dayOfYear =
-    (now.getTime() - new Date(year, 0, 1).getTime()) / 86400_000
-  if (openShortCollateral > 0 && dayOfYear > 14) {
+  const dayOfYear = (now.getTime() - yearStartMs) / 86400_000
+  if (collateralDays > 0 && dayOfYear > 14) {
     annualizedYieldPct =
-      Math.round((ytdCollected / openShortCollateral) * (365 / dayOfYear) * 1000) / 10
+      Math.round((ytdCollected / collateralDays) * 365 * 1000) / 10
   }
 
   return {

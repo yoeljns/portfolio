@@ -26,7 +26,7 @@ import {
   enrichWithQuotes,
   summarize,
 } from "@/lib/portfolio/analytics"
-import { getChains } from "./chains"
+import { getChains, positionKeysByUnderlying } from "./chains"
 import { markPositions } from "@/lib/options/marks"
 import { rollupGreeks } from "@/lib/options/greeks"
 import { computeIncome, realizedOptionsPnl } from "@/lib/options/income"
@@ -213,18 +213,26 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
         ...new Set([...optionUnderlyings, ...holdingTickers, ...watchlistTickers]),
       ]
       if (chainTickers.length) {
-        const chains = await getChains(chainTickers)
+        const chains = await getChains(chainTickers, {
+          keepByTicker: positionKeysByUnderlying(data.options),
+        })
         const spots = new Map<string, number>()
         for (const [t, c] of chains) if (c.spot) spots.set(t, c.spot)
 
         const marks = markPositions(data.options, chains, spots)
         const ivHistory = await updateIvHistory(chains, date)
+        // iv/flow views are scoped to OWNED tickers — they live under
+        // portfolio.optionsAnalysis, which prompts present as holdings data.
+        // Watchlist chains still feed updateIvHistory so rank history accrues.
+        const ownedChainTickers = [
+          ...new Set([...optionUnderlyings, ...holdingTickers]),
+        ]
         optionsAnalysis = {
           marks,
           greeks: rollupGreeks(data.options, marks, spots),
           income: computeIncome(data.options),
-          iv: buildIvView(chainTickers, chains, ivHistory),
-          flow: chainTickers
+          iv: buildIvView(ownedChainTickers, chains, ivHistory),
+          flow: ownedChainTickers
             .map((t) => {
               const c = chains.get(t)
               return c ? computeFlow(c) : undefined
@@ -261,17 +269,22 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
   }
 
   // --- watchlist block (tech + setups; excluded from P&L/risk) ---
+  // A ticker that is both held and watched counts as a holding: it must not
+  // appear here, or prompts would describe it as "not owned".
   let watchlist: MarketSnapshot["watchlist"]
-  if (watchlistItems.length) {
+  const wlOnlyItems = watchlistItems.filter(
+    (w) => !holdingTickers.includes(w.ticker),
+  )
+  if (wlOnlyItems.length) {
     const wlHistories = new Map(
-      watchlistItems.flatMap((w) => {
+      wlOnlyItems.flatMap((w) => {
         const h = histories.get(w.ticker)
         return h ? [[w.ticker, h] as const] : []
       }),
     )
     const wl = computePortfolioTech(wlHistories)
     watchlist = {
-      items: watchlistItems,
+      items: wlOnlyItems,
       tech: wl.tech,
       setupCandidates: wl.setupCandidates,
     }

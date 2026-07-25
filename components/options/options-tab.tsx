@@ -272,9 +272,22 @@ export function OptionsTab({
         editing={editing}
         onSaved={refresh}
       />
-      <CloseDialog position={closing} onOpenChange={(o) => !o && setClosing(null)} onDone={refresh} />
-      <RollDialog position={rolling} onOpenChange={(o) => !o && setRolling(null)} onDone={refresh} />
+      {/* key remounts each dialog per target position so form state never
+          leaks from one position (or a canceled attempt) into the next */}
+      <CloseDialog
+        key={`close-${closing?.id ?? "none"}`}
+        position={closing}
+        onOpenChange={(o) => !o && setClosing(null)}
+        onDone={refresh}
+      />
+      <RollDialog
+        key={`roll-${rolling?.id ?? "none"}`}
+        position={rolling}
+        onOpenChange={(o) => !o && setRolling(null)}
+        onDone={refresh}
+      />
       <AssignDialog
+        key={`assign-${assigning?.id ?? "none"}`}
         position={assigning}
         subPortfolios={subPortfolios}
         onOpenChange={(o) => !o && setAssigning(null)}

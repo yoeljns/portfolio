@@ -70,7 +70,8 @@ async function run(req: Request): Promise<Response> {
         await getOrBuildSnapshot(date, force)
       } else if (step === "history") {
         const snap = await readJson<MarketSnapshot>(paths.snapshot(date))
-        if (snap) await appendPerfPoint(date, snap, await getTrades())
+        if (!snap) throw new Error("No snapshot for today — run snapshot step first")
+        await appendPerfPoint(date, snap, await getTrades())
       } else if (step === "alerts") {
         await runAlertsStep(date)
       } else if (step === "email") {
