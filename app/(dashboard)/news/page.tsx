@@ -81,6 +81,24 @@ export default async function NewsPage({
             </SectionCard>
           )}
 
+          {!!r.watchlistItems?.length && (
+            <SectionCard title="Watchlist News (not owned)">
+              <div className="space-y-2">
+                {r.watchlistItems.map((t, i) => (
+                  <div key={i} className="flex items-start gap-2">
+                    <Badge className={`${sentimentColor[t.sentiment]} border-0 capitalize`}>
+                      {t.sentiment}
+                    </Badge>
+                    <div>
+                      <span className="font-mono font-medium">{t.ticker}</span>
+                      <p className="text-xs text-muted-foreground">{t.summary}</p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
           <Glossary items={r.glossary} />
           <Disclaimers items={r.disclaimers} />
         </>

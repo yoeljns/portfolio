@@ -2,12 +2,18 @@ import { NextResponse, after } from "next/server"
 import { isAuthorizedRequest } from "@/lib/auth"
 import { reportDate, REPORT_KINDS, type ReportKind } from "@/lib/config"
 import { generateReport, getOrBuildSnapshot, getStatus, setStatus } from "@/lib/llm/generate"
-import type { ReportStatus } from "@/lib/types"
+import { appendPerfPoint } from "@/lib/performance"
+import { runAlertsStep } from "@/lib/alerts"
+import { sendDigest } from "@/lib/email"
+import { getTrades } from "@/lib/portfolio/store"
+import { readJson, paths } from "@/lib/blob"
+import type { MarketSnapshot, ReportStatus } from "@/lib/types"
 
 export const maxDuration = 300
 export const dynamic = "force-dynamic"
 
-const STEPS = ["snapshot", ...REPORT_KINDS] as const
+// alerts needs technicals (stop levels); email needs alerts + all reports
+const STEPS = ["snapshot", "history", ...REPORT_KINDS, "alerts", "email"] as const
 // Leave headroom before maxDuration so a step never gets killed mid-flight.
 const DEADLINE_MS = 220_000
 
@@ -62,6 +68,13 @@ async function run(req: Request): Promise<Response> {
     try {
       if (step === "snapshot") {
         await getOrBuildSnapshot(date, force)
+      } else if (step === "history") {
+        const snap = await readJson<MarketSnapshot>(paths.snapshot(date))
+        if (snap) await appendPerfPoint(date, snap, await getTrades())
+      } else if (step === "alerts") {
+        await runAlertsStep(date)
+      } else if (step === "email") {
+        await sendDigest(date)
       } else {
         await generateReport(step as ReportKind, date)
       }

@@ -20,12 +20,19 @@ import { computeBreadth } from "@/lib/indicators/breadth"
 import { computePortfolioTech } from "@/lib/indicators/portfolioTech"
 import { computeRisk } from "@/lib/indicators/risk"
 import { getAllTickers, getPortfolioData, getTrades } from "@/lib/portfolio/store"
+import { getWatchlist } from "@/lib/portfolio/watchlist"
 import {
   computePositions,
   enrichWithQuotes,
   summarize,
 } from "@/lib/portfolio/analytics"
-import type { Quote } from "@/lib/types"
+import { getChains } from "./chains"
+import { markPositions } from "@/lib/options/marks"
+import { rollupGreeks } from "@/lib/options/greeks"
+import { computeIncome, realizedOptionsPnl } from "@/lib/options/income"
+import { computeFlow } from "@/lib/options/flow"
+import { updateIvHistory, buildIvView } from "@/lib/options/iv"
+import type { Quote, OptionsAnalysis, WatchlistItem } from "@/lib/types"
 
 const INDEX_SYMBOLS = ["SPY", "QQQ", "RSP", "^GSPC", "^IXIC", "SMH", "XBI", "BDRY"]
 const VIX_SYMBOLS = ["^VIX", "^VIX9D", "^VIX3M"]
@@ -42,6 +49,10 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
   }
 
   const holdingTickers = await getAllTickers().catch(() => [] as string[])
+  const watchlistItems: WatchlistItem[] = await getWatchlist().catch(() => [])
+  const watchlistTickers = watchlistItems
+    .map((w) => w.ticker)
+    .filter((t) => !holdingTickers.includes(t))
 
   const sectorSymbols = SECTOR_ETFS.map((s) => s.ticker)
   const allHistorySymbols = [
@@ -49,6 +60,7 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
     ...VIX_SYMBOLS,
     ...sectorSymbols,
     ...holdingTickers,
+    ...watchlistTickers,
   ]
 
   const [historiesR, cboeR, fredR, cnnR, rateR, newsR, earningsR] =
@@ -58,7 +70,7 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
       getFredBundle(),
       getFearGreed(),
       getRatePath(),
-      getPortfolioNews(holdingTickers),
+      getPortfolioNews([...holdingTickers, ...watchlistTickers]),
       getEarningsCalendar(holdingTickers),
     ])
 
@@ -191,19 +203,79 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
       { smh: histories.get("SMH"), spy: histories.get("SPY") },
       getUpcomingEvents(21),
     )
+    // --- options analysis (marks, greeks, income, IV, flow) via cached chains ---
+    let optionsAnalysis: OptionsAnalysis | undefined
+    try {
+      const optionUnderlyings = data.options
+        .filter((o) => o.status === "open")
+        .map((o) => o.underlying.toUpperCase())
+      const chainTickers = [
+        ...new Set([...optionUnderlyings, ...holdingTickers, ...watchlistTickers]),
+      ]
+      if (chainTickers.length) {
+        const chains = await getChains(chainTickers)
+        const spots = new Map<string, number>()
+        for (const [t, c] of chains) if (c.spot) spots.set(t, c.spot)
+
+        const marks = markPositions(data.options, chains, spots)
+        const ivHistory = await updateIvHistory(chains, date)
+        optionsAnalysis = {
+          marks,
+          greeks: rollupGreeks(data.options, marks, spots),
+          income: computeIncome(data.options),
+          iv: buildIvView(chainTickers, chains, ivHistory),
+          flow: chainTickers
+            .map((t) => {
+              const c = chains.get(t)
+              return c ? computeFlow(c) : undefined
+            })
+            .filter(Boolean) as OptionsAnalysis["flow"],
+        }
+        mark("chains", chains.size > 0, chains.size === 0 ? "no chains" : undefined)
+      }
+    } catch (e) {
+      mark("chains", false, String(e))
+    }
+
+    const summary = summarize(positions, data)
+    summary.optionsRealized = realizedOptionsPnl(data.options)
+    summary.optionsUnrealizedMark = optionsAnalysis?.marks
+      .filter((m) => m.method === "mid")
+      .reduce((s, m) => s + (m.pnl ?? 0), 0)
+    summary.optionsPremiumCollectedYtd = optionsAnalysis?.income?.ytdCollected
+
     portfolio = {
       positions,
-      summary: summarize(positions, data),
+      summary,
       alerts,
       setupCandidates,
       risk,
       options: data.options,
       subPortfolios: data.subPortfolios,
       tickerMeta: data.tickerMeta,
+      optionsAnalysis,
     }
     mark("portfolio", true)
   } catch (e) {
     mark("portfolio", false, String(e))
+  }
+
+  // --- watchlist block (tech + setups; excluded from P&L/risk) ---
+  let watchlist: MarketSnapshot["watchlist"]
+  if (watchlistItems.length) {
+    const wlHistories = new Map(
+      watchlistItems.flatMap((w) => {
+        const h = histories.get(w.ticker)
+        return h ? [[w.ticker, h] as const] : []
+      }),
+    )
+    const wl = computePortfolioTech(wlHistories)
+    watchlist = {
+      items: watchlistItems,
+      tech: wl.tech,
+      setupCandidates: wl.setupCandidates,
+    }
+    mark("watchlist", true)
   }
 
   return {
@@ -223,5 +295,6 @@ export async function buildSnapshot(date = reportDate()): Promise<MarketSnapshot
     earnings,
     calendar: getUpcomingEvents(21),
     portfolio,
+    watchlist,
   }
 }

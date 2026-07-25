@@ -2,6 +2,8 @@ import Link from "next/link"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Badge } from "@/components/ui/badge"
 import { RegenerateAllButton } from "@/components/regenerate-all-button"
+import { AlertsPanel } from "@/components/alerts-panel"
+import { OnboardingChecklist } from "@/components/onboarding-checklist"
 import { listReportDates, readJson, paths } from "@/lib/blob"
 import { getStatus } from "@/lib/llm/generate"
 import { REPORT_KINDS, REPORT_LABELS, reportDate, type ReportKind } from "@/lib/config"
@@ -42,11 +44,17 @@ export default async function DashboardPage() {
         <RegenerateAllButton />
       </div>
 
+      <OnboardingChecklist />
+
       {summary && (
         <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Stat label="Portfolio Value" value={usd(summary.totalValue)} />
           <Stat label="Unrealized P&L" value={usd(summary.totalUnrealized)} tone={summary.totalUnrealized} />
-          <Stat label="Realized P&L" value={usd(summary.totalRealized)} tone={summary.totalRealized} />
+          <Stat
+            label="Realized P&L"
+            value={usd(summary.totalRealized + (summary.optionsRealized ?? 0))}
+            tone={summary.totalRealized + (summary.optionsRealized ?? 0)}
+          />
           <Stat
             label="Day Change"
             value={summary.dayChangePct != null ? `${summary.dayChangePct.toFixed(2)}%` : "—"}
@@ -54,6 +62,8 @@ export default async function DashboardPage() {
           />
         </div>
       )}
+
+      <AlertsPanel />
 
       <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">
         {REPORT_KINDS.map((kind) => {

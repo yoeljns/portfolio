@@ -1,0 +1,14 @@
+import { NextResponse } from "next/server"
+import { readJson, paths } from "@/lib/blob"
+import { computePerformance, type PerfHistory } from "@/lib/performance"
+
+export const dynamic = "force-dynamic"
+
+export async function GET() {
+  const doc = await readJson<PerfHistory>(paths.perfHistory)
+  const points = doc?.points ?? []
+  return NextResponse.json({
+    points: points.length,
+    stats: computePerformance(points),
+  })
+}

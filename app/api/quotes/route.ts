@@ -2,6 +2,7 @@ import { NextResponse } from "next/server"
 import { getQuotes } from "@/lib/data/yahoo"
 import { readJson, writeJson, paths } from "@/lib/blob"
 import { getAllTickers } from "@/lib/portfolio/store"
+import { getWatchlist } from "@/lib/portfolio/watchlist"
 import type { Quote } from "@/lib/types"
 
 export const dynamic = "force-dynamic"
@@ -21,11 +22,18 @@ export async function GET(req: Request) {
     }
   }
 
-  const tickers = await getAllTickers()
+  const [held, watchlist] = await Promise.all([
+    getAllTickers(),
+    getWatchlist().catch(() => []),
+  ])
+  const heldSet = new Set(held)
+  const tickers = [...new Set([...held, ...watchlist.map((w) => w.ticker)])]
   if (!tickers.length) {
     return NextResponse.json({ quotes: [], fetchedAt: new Date().toISOString() })
   }
-  const quotes = await getQuotes(tickers)
+  const quotes = (await getQuotes(tickers)).map((q) =>
+    heldSet.has(q.symbol.toUpperCase()) ? q : { ...q, watchlist: true },
+  )
   const payload: QuotesCache = { quotes, fetchedAt: new Date().toISOString() }
   await writeJson(paths.quotesCache, payload)
   return NextResponse.json({ ...payload, cached: false })

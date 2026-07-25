@@ -1,6 +1,7 @@
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/app-sidebar"
 import { Separator } from "@/components/ui/separator"
+import { ChatLauncher } from "@/components/chat/chat-launcher"
 
 export default function DashboardLayout({
   children,
@@ -19,6 +20,7 @@ export default function DashboardLayout({
           </div>
         </header>
         <main className="flex-1 space-y-4 p-4 md:p-6">{children}</main>
+        <ChatLauncher />
       </SidebarInset>
     </SidebarProvider>
   )

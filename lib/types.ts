@@ -35,6 +35,12 @@ export const optionPositionSchema = z.object({
   closePremium: z.number().optional(),
   closeDate: z.string().optional(),
   note: z.string().optional(),
+  // v2 (all optional for back-compat)
+  strategyId: z.string().optional(), // groups legs of a multi-leg strategy
+  strategyLabel: z.string().optional(), // e.g. "NVDA Sep collar"
+  subPortfolioId: z.string().optional(), // collateral/assignment book
+  rolledToId: z.string().optional(), // links a closed leg to its roll
+  assignedTradeId: z.string().optional(), // stock trade created by assignment
 })
 export type OptionPosition = z.infer<typeof optionPositionSchema>
 
@@ -82,7 +88,27 @@ export type PortfolioSummary = {
     unrealized: number
     realized: number
   }[]
+  // v2 options additions (stocks-only fields above stay untouched)
+  optionsRealized?: number
+  optionsUnrealizedMark?: number
+  optionsPremiumCollectedYtd?: number
 }
+
+// ---------- Watchlist / settings (v2) ----------
+
+export const watchlistItemSchema = z.object({
+  ticker: z.string(),
+  note: z.string().optional(),
+  targetPrice: z.number().positive().optional(),
+  addedAt: z.string(),
+})
+export type WatchlistItem = z.infer<typeof watchlistItemSchema>
+export const watchlistFileSchema = z.array(watchlistItemSchema).max(30)
+
+export const appSettingsSchema = z.object({
+  emailDigest: z.boolean().optional(),
+})
+export type AppSettings = z.infer<typeof appSettingsSchema>
 
 // ---------- Quotes ----------
 
@@ -93,6 +119,64 @@ export type Quote = {
   changePct?: number
   currency?: string
   asOf: string
+  watchlist?: boolean // v2: ticker is watched, not held
+}
+
+// ---------- Options analysis (v2) ----------
+
+export type OptionMark = {
+  positionId: string
+  method: "mid" | "intrinsic"
+  mid?: number // per-share mid price of the contract
+  bid?: number
+  ask?: number
+  currentValue?: number // signed position value in $
+  pnl?: number
+  pnlPct?: number
+  delta?: number
+  gamma?: number
+  theta?: number
+  vega?: number
+  iv?: number
+}
+
+export type PortfolioGreeks = {
+  netDeltaDollars: number
+  thetaPerDay: number
+  vegaDollars: number
+  netGamma: number
+  positionsMarked: number
+  positionsTotal: number
+}
+
+export type OptionsIncome = {
+  byMonth: { month: string; premiumCollected: number }[]
+  ytdCollected: number
+  openShortCollateral: number
+  annualizedYieldPct?: number
+}
+
+export type TickerIv = {
+  ticker: string
+  iv30?: number
+  iv30ChangePct?: number
+  ivRank?: number // 0-100, only when enough history
+  observations: number
+}
+
+export type TickerOptionsFlow = {
+  ticker: string
+  spot: number
+  putCallOiRatio?: number
+  topOiStrikes: { strike: number; type: "call" | "put"; oi: number; pctFromSpot: number }[]
+}
+
+export type OptionsAnalysis = {
+  marks: OptionMark[]
+  greeks?: PortfolioGreeks
+  income?: OptionsIncome
+  iv?: TickerIv[]
+  flow?: TickerOptionsFlow[]
 }
 
 // ---------- Market snapshot (assembled daily; feeds indicators + LLM) ----------
@@ -253,6 +337,12 @@ export type MarketSnapshot = {
     options: OptionPosition[]
     subPortfolios: SubPortfolio[]
     tickerMeta: Record<string, TickerMeta>
+    optionsAnalysis?: OptionsAnalysis // v2
+  }
+  watchlist?: {
+    items: WatchlistItem[]
+    tech: TickerTech[]
+    setupCandidates: SetupCandidate[]
   }
 }
 

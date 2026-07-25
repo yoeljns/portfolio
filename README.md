@@ -10,14 +10,20 @@ AI-written daily reports built from live market data.
 
 | Page | What it does |
 | --- | --- |
-| **Dashboard** | Portfolio value/P&L, today's report statuses, data-source health |
-| **Portfolio** | Holdings with sub-portfolios, 15-min price refresh, FIFO trade log with realized/unrealized P&L, option positions |
+| **Dashboard** | Portfolio value/P&L, onboarding checklist, daily alerts panel, report statuses, source health |
+| **Portfolio** | Holdings with sub-portfolios, 15-min price refresh, FIFO trade log, **CSV broker import** (IBKR/Schwab/Fidelity/eToro presets + generic column mapping), full **options tracking** (live CBOE mid marks, portfolio greeks, open/close/roll/assignment, multi-leg strategies, premium-income view), **watchlist** |
+| **Performance** | Daily portfolio-value history vs SPY/QQQ, flow-adjusted returns, max drawdown |
+| **Analyst Chat** | Streaming Claude chat grounded in your live positions, reports, and alerts (also a floating button on every page) |
 | **Macro Report** | Top story, previous-day recap, event scenarios with probabilities, yield-curve/breakeven/Fed-balance-sheet indicators, economy health, alarm panel, portfolio impact |
 | **Market Pulse** | Sector rotation map, breadth (11 sectors, RSP vs SPY), MA status, VIX term structure, Fear & Greed, catalyst calendar |
-| **Option Pulse** | Dealer gamma (GEX) computed from CBOE SPX chain, gamma regime + flip point, scenario tree with S&P bands, daily options lesson |
-| **Technicals & Setups** | Per-holding technical alerts (52w-high, 200-day, broken trends), earnings watch, top setups with entry/target/stop anchored to computed levels |
-| **Port News** | Per-holding headlines (Yahoo RSS) with AI sentiment summary |
-| **Protect** | Risk gauge (concentration, theme correlation, event risk) + 3 hedge plans with cost and −5%/−10% protection estimates |
+| **Option Pulse** | Dealer gamma (GEX) from CBOE SPX chain, gamma regime + flip point, scenario tree, **your positions' marks and greeks**, **IV rank per holding**, per-holding OI walls, daily options lesson |
+| **Technicals & Setups** | Per-holding technical alerts (52w-high, 200-day, broken trends), earnings watch, IV read, watchlist notes, top setups with entry/target/stop anchored to computed levels |
+| **Port News** | Per-holding + watchlist headlines (Yahoo RSS) with AI sentiment summary |
+| **Protect** | Risk gauge (concentration, theme correlation, event risk, existing option hedges) + 3 hedge plans with cost and −5%/−10% protection estimates |
+
+**Alerts + morning email digest**: after each daily run, 8 rules are evaluated — VIX spike, dealer-gamma flip, 200-day breaks, setup stop-loss hits, earnings within 3 days, portfolio drawdown ≥2%, Fear & Greed extremes, watchlist target hits. State-change rules fire once per change, not daily. Alerts show on the dashboard and — with a free Resend key — arrive as a morning email including every report's bottom line.
+
+**PWA**: installable on your phone (Add to Home Screen) with app icon and standalone display.
 
 Every report has a glossary and an **"Explain simpler"** button (Claude rewrites any
 section in plain language). All numbers in reports come from computed data injected
@@ -27,7 +33,7 @@ sources are flagged rather than guessed.
 ## Data sources (all free)
 
 - **Yahoo Finance v8 chart API** — quotes, 1y history, VIX complex, fed funds futures (Stooq CSV fallback)
-- **CBOE delayed quotes** — SPX options chain with precomputed greeks + OI (GEX)
+- **CBOE delayed quotes** — SPX options chain with precomputed greeks + OI (GEX), plus **per-equity chains** (bid/ask mid marks for your positions, portfolio greeks, IV30, OI walls; 15-min Blob cache)
 - **FRED** — treasury spreads, breakevens, Fed balance sheet, Sahm rule, HY OAS, housing/autos/credit
 - **CNN Fear & Greed**, **Yahoo per-ticker RSS**
 - Rate-cut odds are approximated from ZQ futures (CME FedWatch has no free API); AAII/NAAIM have no free feed and are omitted gracefully
@@ -43,6 +49,8 @@ sources are flagged rather than guessed.
    - `CRON_SECRET` — any long random string (Vercel sends it with cron calls)
    - `MODEL_ID` — optional, defaults to `claude-sonnet-5`
    - `BLOB_READ_WRITE_TOKEN` — auto-added when the Blob store is connected
+   - `RESEND_API_KEY` + `ALERT_EMAIL` — optional, morning email digest (free at resend.com)
+   - `APP_URL` — optional, absolute URL used for links in the digest email
 3. **Deploy.** The cron in `vercel.json` generates all reports daily at 08:30 UTC
    (~4:30 AM ET), matching the video's schedule.
 4. **Seed sample data** (optional): `vercel env pull .env.local && pnpm seed`,
@@ -67,13 +75,26 @@ Useful checks:
 - **No database** — Vercel Blob holds JSON documents (`data/holdings.json`,
   `data/trades.json`, `reports/YYYY-MM-DD/*.json`). Blob URLs are public-but-unguessable;
   all app access is password-gated. Don't share blob URLs.
-- **Cron orchestration** — `snapshot → macro → pulse → options → technicals → news → protect`,
-  checkpointed per step; if the function nears its time limit it self-chains another
-  invocation and resumes where it left off.
+- **Cron orchestration** — `snapshot → history → macro → pulse → options → technicals →
+  news → protect → alerts → email`, checkpointed per step; if the function nears its
+  time limit it self-chains another invocation and resumes where it left off.
 - **Indicators are code, narratives are AI** — SMAs, RSI, GEX, VIX structure, breadth,
   FIFO P&L, concentration/correlation risk are all computed deterministically; Claude
   only interprets them.
-- Option P&L for open personal positions is marked at intrinsic value (no free live
-  quotes for arbitrary option positions).
+- Open option positions are marked at the CBOE delayed bid/ask **mid** when the exact
+  contract is found in the chain (badge shows "mid"); otherwise they fall back to
+  intrinsic value (badge shows "intrinsic"). OI and greeks update once daily at CBOE.
+- IV rank needs history that free APIs don't provide, so the platform records IV30
+  per holding daily — rank appears once ~20 observations accumulate.
+- Performance tracking starts on the first daily run after deploy (no backfill).
+
+## Post-deploy checklist
+
+1. `/api/health` (or the dashboard checklist) — all required steps green.
+2. Dashboard → "Generate today's reports" — watch all 10 steps complete.
+3. Open an option position → confirm the mark badge shows "mid".
+4. If Resend is configured: confirm the digest email arrived.
+5. On your phone: Add to Home Screen → app opens standalone.
+6. Day 2: Performance page shows its first return point.
 
 **Not financial advice.** This is a personal analysis and education tool.

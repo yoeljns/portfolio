@@ -109,6 +109,38 @@ export default async function OptionsPage({
             <p className="font-medium">{r.whatItMeansForYou}</p>
           </SectionCard>
 
+          {!!r.yourPositions?.length && (
+            <SectionCard
+              title="Your Option Positions"
+              explainText={r.yourPositions.map((p) => `${p.position}: ${p.note}`).join(" ")}
+            >
+              <div className="space-y-2">
+                {r.yourPositions.map((p, i) => (
+                  <div key={i} className="rounded-lg border p-3">
+                    <span className="font-mono font-medium">{p.position}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">{p.note}</p>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
+          {!!r.ivHighlights?.length && (
+            <SectionCard
+              title="Implied Volatility Highlights"
+              explainText={r.ivHighlights.map((h) => `${h.ticker}: ${h.note}`).join(" ")}
+            >
+              <div className="grid gap-2 md:grid-cols-2">
+                {r.ivHighlights.map((h, i) => (
+                  <div key={i} className="rounded-lg border p-3">
+                    <span className="font-mono font-medium">{h.ticker}</span>
+                    <p className="mt-1 text-xs text-muted-foreground">{h.note}</p>
+                  </div>
+                ))}
+              </div>
+            </SectionCard>
+          )}
+
           <SectionCard title={`Today's Lesson: ${r.educationSnippet.title}`}>
             <div className="flex gap-3">
               <GraduationCap className="mt-1 h-5 w-5 shrink-0 text-primary" />

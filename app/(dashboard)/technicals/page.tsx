@@ -146,6 +146,39 @@ export default async function TechnicalsPage({
             )}
           </SectionCard>
 
+          {r.ivRead && (
+            <SectionCard title="Implied Volatility Read" explainText={r.ivRead}>
+              <p>{r.ivRead}</p>
+            </SectionCard>
+          )}
+
+          {!!r.watchlistNotes?.length && (
+            <SectionCard title="Watchlist (not owned)">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Ticker</TableHead>
+                    <TableHead>Status</TableHead>
+                    <TableHead>Note</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {r.watchlistNotes.map((h, i) => (
+                    <TableRow key={i}>
+                      <TableCell className="font-mono font-medium">{h.ticker}</TableCell>
+                      <TableCell>
+                        <Badge className={`${statusColor[h.status]} border-0 capitalize`}>
+                          {h.status}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-muted-foreground">{h.note}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </SectionCard>
+          )}
+
           <Glossary items={r.glossary} />
           <Disclaimers items={r.disclaimers} />
         </>

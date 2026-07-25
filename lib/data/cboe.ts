@@ -13,18 +13,26 @@ export type CboeOption = {
   delta: number
   openInterest: number
   volume: number
+  bid: number
+  ask: number
+  theta: number
+  vega: number
 }
 
 export type CboeChain = {
   symbol: string
   spot: number
   asOf: string
+  iv30?: number // symbol-level 30-day implied volatility (%)
+  iv30ChangePct?: number
   options: CboeOption[]
 }
 
 const OPTION_RE = /^([A-Z]+)(\d{2})(\d{2})(\d{2})([CP])(\d{8})$/
 
-export function parseOptionSymbol(sym: string): Omit<CboeOption, "iv" | "gamma" | "delta" | "openInterest" | "volume"> | null {
+export function parseOptionSymbol(
+  sym: string,
+): Pick<CboeOption, "root" | "expiry" | "type" | "strike"> | null {
   const m = OPTION_RE.exec(sym)
   if (!m) return null
   const [, root, yy, mm, dd, cp, strikeRaw] = m
@@ -63,7 +71,20 @@ export async function getCboeChain(symbol: string): Promise<CboeChain> {
       delta: Number(o.delta) || 0,
       openInterest: Number(o.open_interest) || 0,
       volume: Number(o.volume) || 0,
+      bid: Number(o.bid) || 0,
+      ask: Number(o.ask) || 0,
+      theta: Number(o.theta) || 0,
+      vega: Number(o.vega) || 0,
     })
   }
-  return { symbol, spot, asOf: json.timestamp ?? new Date().toISOString(), options }
+  return {
+    symbol,
+    spot,
+    asOf: json.timestamp ?? new Date().toISOString(),
+    iv30: Number.isFinite(Number(data.iv30)) ? Number(data.iv30) : undefined,
+    iv30ChangePct: Number.isFinite(Number(data.iv30_change_percent))
+      ? Number(data.iv30_change_percent)
+      : undefined,
+    options,
+  }
 }

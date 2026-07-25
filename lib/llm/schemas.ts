@@ -135,6 +135,24 @@ export const optionsSchema = z.object({
   whatItMeansForYou: z
     .string()
     .describe("Actionable read for the portfolio owner, e.g. 'hold off on new large buys until X'"),
+  yourPositions: z
+    .array(
+      z.object({
+        position: z.string().describe("e.g. 'NVDA 150P Sep (long, hedge)'"),
+        note: z.string().describe("How today's options structure affects this position"),
+      }),
+    )
+    .optional()
+    .describe("One note per OPEN option position in the portfolio, if any exist"),
+  ivHighlights: z
+    .array(
+      z.object({
+        ticker: z.string(),
+        note: z.string().describe("IV level/rank read: rich or cheap premium, and what to do with it"),
+      }),
+    )
+    .optional()
+    .describe("Notable implied-volatility situations among holdings, from DATA IV values only"),
   educationSnippet: z.object({
     title: z.string(),
     body: z.string().describe("A short daily options lesson tied to today's structure"),
@@ -177,6 +195,20 @@ export const technicalsSchema = z.object({
     )
     .max(5)
     .describe("Only the strongest technical setups among current holdings"),
+  ivRead: z
+    .string()
+    .optional()
+    .describe("Implied-volatility read across holdings when IV data is present"),
+  watchlistNotes: z
+    .array(
+      z.object({
+        ticker: z.string(),
+        status: z.enum(["strong", "neutral", "weak", "broken"]),
+        note: z.string(),
+      }),
+    )
+    .optional()
+    .describe("Technical notes for WATCHLIST tickers (not owned) when provided"),
   bottomLine: z.string(),
   glossary,
   disclaimers,
@@ -200,6 +232,16 @@ export const newsSchema = z.object({
     }),
   ),
   watchItems: z.array(z.string()).describe("Developing stories to monitor"),
+  watchlistItems: z
+    .array(
+      z.object({
+        ticker: z.string(),
+        sentiment: z.enum(["bullish", "bearish", "mixed", "quiet"]),
+        summary: z.string(),
+      }),
+    )
+    .optional()
+    .describe("News summaries for WATCHLIST tickers (not owned) when provided"),
   glossary,
   disclaimers,
 })

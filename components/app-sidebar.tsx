@@ -26,7 +26,16 @@ import {
   Settings,
   LogOut,
   LineChart,
+  TrendingUp,
+  MessageCircle,
 } from "lucide-react"
+
+const portfolioNav = [
+  { href: "/", label: "Dashboard", icon: LayoutDashboard, exact: true },
+  { href: "/portfolio", label: "Portfolio", icon: Briefcase },
+  { href: "/performance", label: "Performance", icon: TrendingUp },
+  { href: "/chat", label: "Analyst Chat", icon: MessageCircle },
+]
 
 const reportNav = [
   { href: "/macro", label: "Macro Report", icon: Globe },
@@ -59,24 +68,22 @@ export function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <SidebarGroup>
+          <SidebarGroupLabel>Portfolio</SidebarGroupLabel>
           <SidebarGroupContent>
             <SidebarMenu>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={pathname === "/"}>
-                  <Link href="/">
-                    <LayoutDashboard />
-                    <span>Dashboard</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
-              <SidebarMenuItem>
-                <SidebarMenuButton asChild isActive={pathname.startsWith("/portfolio")}>
-                  <Link href="/portfolio">
-                    <Briefcase />
-                    <span>Portfolio</span>
-                  </Link>
-                </SidebarMenuButton>
-              </SidebarMenuItem>
+              {portfolioNav.map((item) => (
+                <SidebarMenuItem key={item.href}>
+                  <SidebarMenuButton
+                    asChild
+                    isActive={item.exact ? pathname === item.href : pathname.startsWith(item.href)}
+                  >
+                    <Link href={item.href}>
+                      <item.icon />
+                      <span>{item.label}</span>
+                    </Link>
+                  </SidebarMenuButton>
+                </SidebarMenuItem>
+              ))}
             </SidebarMenu>
           </SidebarGroupContent>
         </SidebarGroup>

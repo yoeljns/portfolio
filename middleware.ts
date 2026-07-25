@@ -25,6 +25,6 @@ export const config = {
      * - /api/debug (dev-only, gated inside the route)
      * - Next.js internals and static assets
      */
-    "/((?!login|api/auth/login|api/cron|api/debug|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|ico|webp)).*)",
+    "/((?!login|api/auth/login|api/cron|api/debug|manifest.webmanifest|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|ico|webp)).*)",
   ],
 }

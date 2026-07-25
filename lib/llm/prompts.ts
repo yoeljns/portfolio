@@ -97,13 +97,20 @@ ${slice({
   vix: snap.vix,
   indices: snap.indices.filter((i) => ["SPY", "^GSPC", "QQQ"].includes(i.symbol)),
   calendar: snap.calendar,
+  yourOptionPositions: snap.portfolio?.options.filter((o) => o.status === "open"),
+  positionMarks: snap.portfolio?.optionsAnalysis?.marks,
+  portfolioGreeks: snap.portfolio?.optionsAnalysis?.greeks,
+  ivByTicker: snap.portfolio?.optionsAnalysis?.iv,
+  holdingsOptionsFlow: snap.portfolio?.optionsAnalysis?.flow,
 })}
 ${portfolioBlock}
 
 Guidance:
 - gexSummary: DATA.gex has total dealer gamma ($bn per 1% move), regime, flip point, per-strike profile, put/call ratios. plainLanguage must explain the regime like a teacher: in positive gamma dealers act as shock absorbers; in negative gamma they amplify moves and won't cushion falls.
-- dealerPositioning: where the big strikes (largest |gexBn|) sit vs spot — those act as magnets/walls.
+- dealerPositioning: where the big strikes (largest |gexBn|) sit vs spot — those act as magnets/walls. Also use holdingsOptionsFlow: large OI strikes near spot on the user's own tickers.
 - scenarios: 3-4 scenarios for the coming days with probabilities summing to 100. Derive spxLow/spxHigh bands from the spot, flip point, and large-GEX strikes in DATA. If GEX is unavailable, build scenarios from VIX structure only and say so.
+- yourPositions: if yourOptionPositions exist, one note each using positionMarks (live mark, P&L) and today's structure — e.g. is the hedge doing its job, is theta bleeding, is the short put at risk.
+- ivHighlights: from ivByTicker only (iv30 in %, ivRank 0-100 when present; observations < 20 means rank is still being collected — say "collecting history" rather than judging). Rich IV → favorable for selling premium; cheap IV → favorable for buying protection.
 - whatItMeansForYou: concrete guidance in plain words (e.g. "no rush on big new buys until price reclaims the flip point").
 - educationSnippet: one short lesson picked from today's actual structure (e.g. contango, gamma flip, put walls).`,
       }
@@ -121,6 +128,14 @@ ${slice({
   setupCandidates: snap.portfolio?.setupCandidates,
   earnings: snap.earnings,
   indices: snap.indices.filter((i) => ["SPY", "QQQ", "SMH", "XBI"].includes(i.symbol)),
+  ivByTicker: snap.portfolio?.optionsAnalysis?.iv,
+  watchlist: snap.watchlist
+    ? {
+        items: snap.watchlist.items,
+        tech: snap.watchlist.tech,
+        setupCandidates: snap.watchlist.setupCandidates,
+      }
+    : undefined,
 })}
 ${portfolioBlock}
 
@@ -129,6 +144,8 @@ Guidance:
 - holdingNotes: one line per holding with status from its tech profile (MAs, RSI, distance from high).
 - earningsWatch: from DATA.earnings; if a date is within 14 days flag it.
 - setups: ONLY from DATA.setupCandidates. entry/target/stopLoss MUST be derived from the numeric support/resistance/sma values provided (e.g. entry near support or current price, stop just below support, target near resistance). Never invent levels. Skip the section content (empty array) if no candidates.
+- ivRead: if ivByTicker present, one paragraph on where implied volatility is rich/cheap across holdings (ivRank 0-100 when available; under 20 observations say history is still building).
+- watchlistNotes: if DATA.watchlist present, one technical note per watchlist ticker. These are NOT owned — frame as "worth watching / not yet", mention target prices from items when set.
 - bottomLine: the single most important action item today.`,
       }
 
@@ -138,11 +155,16 @@ Guidance:
         prompt: `Write today's PORT NEWS report (${snap.date}) — news flow for the portfolio's holdings.
 
 DATA:
-${slice({ sources: snap.sources, news: snap.news })}
+${slice({
+  sources: snap.sources,
+  news: snap.news,
+  watchlistTickers: snap.watchlist?.items.map((w) => w.ticker),
+})}
 ${portfolioBlock}
 
 Guidance:
 - Summarize per ticker with sentiment. topHeadlines: copy title and link EXACTLY from DATA.news items for that ticker (max 3). Skip tickers with no items.
+- byTicker is for OWNED holdings only. Tickers in DATA.watchlistTickers go into watchlistItems instead (they are watched, not owned).
 - overallSentiment/overallNarrative: is the aggregate flow bullish, bearish, mixed, or quiet for this portfolio?
 - watchItems: developing stories that could move holdings in coming days.`,
       }
@@ -156,6 +178,8 @@ DATA:
 ${slice({
   sources: snap.sources,
   risk: snap.portfolio?.risk,
+  portfolioGreeks: snap.portfolio?.optionsAnalysis?.greeks,
+  openOptionHedges: snap.portfolio?.options.filter((o) => o.status === "open"),
   vix: snap.vix,
   gexBrief: snap.gex
     ? {
@@ -172,6 +196,7 @@ ${portfolioBlock}
 
 Guidance:
 - riskScore/riskLevel: from concentration (topPositionPct, top3Pct, HHI), theme concentration, correlation to SMH/SPY, VIX level, gamma regime, and upcoming events. Explain the weighting in riskFactors.
+- Account for existing option hedges: openOptionHedges and portfolioGreeks show what protection is already in place (e.g. long puts reduce needed hedging; net short delta from options offsets stock exposure). Don't recommend buying protection the user already owns.
 - eventRisks: each high-impact event and this portfolio's specific exposure to it.
 - hedgePlans: exactly 3 (conservative/moderate/aggressive). Instruments must be specific and derived from spot prices in DATA (e.g. "SPY put ~5% below spot, ~2-3 months out", inverse ETF, collar on largest holding). Estimate protection at S&P −5% and −10% and approximate cost as % of portfolio; state assumptions and that these are rough estimates.
 - bottomLine: what to do (or not do) today about risk.`,

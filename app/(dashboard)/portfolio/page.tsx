@@ -16,8 +16,11 @@ import {
 import { toast } from "sonner"
 import { RefreshCw, Trash2 } from "lucide-react"
 import { TradeDialog } from "@/components/trade-dialog"
-import { computePositions, enrichWithQuotes, summarize, optionPnl } from "@/lib/portfolio/analytics"
-import type { PortfolioData, Position, Quote, Trade } from "@/lib/types"
+import { OptionsTab } from "@/components/options/options-tab"
+import { WatchlistTab } from "@/components/watchlist-tab"
+import { CsvImportDialog } from "@/components/import/csv-import-dialog"
+import { computePositions, enrichWithQuotes, summarize } from "@/lib/portfolio/analytics"
+import type { PortfolioData, Quote, Trade } from "@/lib/types"
 
 export default function PortfolioPage() {
   const [data, setData] = useState<PortfolioData | null>(null)
@@ -66,11 +69,6 @@ export default function PortfolioPage() {
     () => (data ? summarize(positions, data) : null),
     [positions, data],
   )
-  const quoteMap = useMemo(
-    () => new Map(quotes.map((q) => [q.symbol.toUpperCase(), q])),
-    [quotes],
-  )
-
   async function deleteTrade(id: string) {
     const res = await fetch(`/api/portfolio/trades?id=${id}`, { method: "DELETE" })
     if (res.ok) {
@@ -96,6 +94,7 @@ export default function PortfolioPage() {
           <Button variant="outline" size="sm" onClick={() => refreshQuotes(true)}>
             <RefreshCw className="mr-1.5 h-4 w-4" /> Refresh
           </Button>
+          <CsvImportDialog subPortfolios={data?.subPortfolios ?? []} onImported={load} />
           <TradeDialog subPortfolios={data?.subPortfolios ?? []} onSaved={load} />
         </div>
       </div>
@@ -127,6 +126,7 @@ export default function PortfolioPage() {
           <TabsTrigger value="subs">Sub-portfolios</TabsTrigger>
           <TabsTrigger value="trades">Trade Log</TabsTrigger>
           <TabsTrigger value="options">Options</TabsTrigger>
+          <TabsTrigger value="watchlist">Watchlist</TabsTrigger>
         </TabsList>
 
         <TabsContent value="holdings">
@@ -286,60 +286,11 @@ export default function PortfolioPage() {
         </TabsContent>
 
         <TabsContent value="options">
-          <Card>
-            <CardContent className="pt-4">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Position</TableHead>
-                    <TableHead>Expiry</TableHead>
-                    <TableHead className="text-right">Contracts</TableHead>
-                    <TableHead className="text-right">Premium</TableHead>
-                    <TableHead className="text-right">P&L (intrinsic)</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Note</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(data?.options ?? []).map((o) => {
-                    const pnl = optionPnl(o, quoteMap.get(o.underlying.toUpperCase())?.price)
-                    return (
-                      <TableRow key={o.id}>
-                        <TableCell className="font-mono font-medium">
-                          {o.side === "short" ? "-" : ""}
-                          {o.underlying} {o.strike}
-                          {o.type === "call" ? "C" : "P"}
-                        </TableCell>
-                        <TableCell className="font-mono text-xs">{o.expiry}</TableCell>
-                        <TableCell className="text-right font-mono">{o.contracts}</TableCell>
-                        <TableCell className="text-right font-mono">{o.premium.toFixed(2)}</TableCell>
-                        <TableCell className={`text-right font-mono ${toneClass(pnl.pnl)}`}>
-                          {pnl.pnl != null ? fmtUsd(pnl.pnl) : "—"}
-                        </TableCell>
-                        <TableCell>
-                          <Badge variant={o.status === "open" ? "default" : "secondary"}>
-                            {o.status}
-                          </Badge>
-                        </TableCell>
-                        <TableCell className="max-w-40 truncate text-xs text-muted-foreground">
-                          {o.note}
-                        </TableCell>
-                      </TableRow>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-              {(data?.options ?? []).length === 0 && (
-                <p className="py-8 text-center text-sm text-muted-foreground">
-                  No option positions. Edit holdings data in Settings to add them.
-                </p>
-              )}
-              <p className="mt-2 text-xs text-muted-foreground">
-                Open option P&L is marked at intrinsic value only (no free live options quotes
-                for arbitrary positions).
-              </p>
-            </CardContent>
-          </Card>
+          <OptionsTab subPortfolios={data?.subPortfolios ?? []} onPortfolioChanged={load} />
+        </TabsContent>
+
+        <TabsContent value="watchlist">
+          <WatchlistTab quotes={quotes} />
         </TabsContent>
       </Tabs>
     </div>
